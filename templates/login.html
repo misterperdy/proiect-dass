@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="box">
+    <h3>Login</h3>
+    {% if error %}
+    <p class="red"><b>Eroare:</b> {{ error }}</p>
+    {% endif %}
+    <form method="POST">
+        <label>Email:</label>
+        <input type="text" name="email" required>
+        <label>Parola:</label>
+        <input type="password" name="password" required>
+        <button type="submit">Autentificare</button>
+    </form>
+</div>
+{% endblock %}

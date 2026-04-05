@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="box">
+    <h3>Introdu noua parola</h3>
+    {% if error %}
+        <p class="red"><b>Eroare:</b> {{ error }}</p>
+    {% endif %}
+
+    <p>Alege o noua parola pentru <b>{{ email }}</b>.</p>
+
+    <form method="POST">
+        <!-- Tokenul este trimis inapoi spre server (predictibil / in clar) -->
+        <input type="hidden" name="token" value="{{ token }}">
+        <label>Parola noua:</label>
+        <input type="password" name="password" required>
+        <button type="submit">Schimba Parola si intra in cont</button>
+    </form>
+</div>
+{% endblock %}

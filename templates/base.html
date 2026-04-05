@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>AuthX (Vulnerable)</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 40px;
+        }
+
+        .red {
+            color: red;
+        }
+
+        .box {
+            border: 1px solid #ccc;
+            padding: 15px;
+            width: 300px;
+            margin-bottom: 20px;
+        }
+
+        input,
+        button {
+            margin: 5px 0;
+            padding: 5px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+
+<body>
+    <div style="margin-bottom: 20px;">
+        <h2>AuthX</h2>
+        {% if session.get('user_id') %}
+        [ <a href="/dashboard">Dashboard</a> | <a href="/logout">Logout</a> ]
+        <span>- Conectat ca: {{ session.get('email') }}</span>
+        {% else %}
+        [ <a href="/login">Login</a> | <a href="/register">Register</a> | <a href="/forgot-password">Forgot Password</a>
+        ]
+        {% endif %}
+        <hr>
+    </div>
+
+    {% block content %}
+    {% endblock %}
+</body>
+
+</html>

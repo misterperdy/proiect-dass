@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="box">
+    <h3>Recuperare Parola</h3>
+    {% if error %}
+        <p class="red"><b>Eroare:</b> {{ error }}</p>
+    {% endif %}
+    
+    {% if msg %}
+        <div style="border:1px solid green; padding:10px; margin-bottom: 10px;">
+            <p><b>{{ msg }}</b></p>
+            <!-- Tokenul va afisat direct in UI pentru a fi usor de demonstrat si exploatat de noi in faza de test -->
+            <a href="/reset-password?token={{ token }}">Apasa aici pt simularea link-ului primit pe email</a>
+        </div>
+    {% endif %}
+
+    <form method="POST">
+        <label>Email asociat contului:</label>
+        <input type="text" name="email" required>
+        <button type="submit">Cere Resetare</button>
+    </form>
+</div>
+{% endblock %}

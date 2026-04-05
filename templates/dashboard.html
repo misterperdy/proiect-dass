@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block content %}
+<h3>Bine ai venit, {{ email }}</h3>
+
+<div style="display: flex; gap: 20px;">
+    <div class="box">
+        <h4>Adauga Ticket</h4>
+        <form method="POST">
+            <label>Titlu:</label>
+            <input type="text" name="title" required>
+            <label>Continut:</label>
+            <input type="text" name="description" required>
+            <button type="submit">Salvare Ticket</button>
+        </form>
+    </div>
+
+    <div>
+        <h4>Lista ta de tichete</h4>
+        {% if not tickets %}
+        <p>Nu ai creat niciun ticket momentan.</p>
+        {% else %}
+        <ul>
+            {% for t in tickets %}
+            <li><b>#{{ t.id }} - {{ t.title }}</b> (Status: {{ t.status }})<br>
+                <i>{{ t.description }}</i>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

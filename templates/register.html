@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="box">
+    <h3>Register</h3>
+    {% if error %}
+    <p class="red"><b>Eroare:</b> {{ error }}</p>
+    {% endif %}
+    <p>Politica parola: Orice lungime e acceptata.</p>
+    <form method="POST">
+        <label>Email nou:</label>
+        <input type="text" name="email" required>
+        <label>Parola noua:</label>
+        <input type="password" name="password" required>
+        <button type="submit">Creare cont</button>
+    </form>
+</div>
+{% endblock %}
