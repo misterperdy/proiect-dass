@@ -1,2 +1,4 @@
 # proiect-dass
-proiect dass fmi unibuc
+Proiect DASS FMI Unibuc
+
+Matei Alexandru-Antonie, gr 342 informatica
