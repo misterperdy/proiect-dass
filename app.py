@@ -173,8 +173,6 @@ def logout():
     user_id = session.get('user_id')
     if user_id:
         log_audit(user_id, 'LOGOUT', 'auth', str(user_id), request.remote_addr)
-    # VULNERABILITY: Weak sign-out. Does not invalidate a hijacked token server-side,
-    # it merely dumps the dictionary of the client cookie. 
     session.clear()
     return redirect(url_for('login'))
 
