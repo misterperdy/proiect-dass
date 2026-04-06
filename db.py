@@ -1,36 +1,35 @@
 import sqlite3
 import os
+import bcrypt
 
 DATABASE = 'database.db'
 
 def init_db():
-    print("Initialising database...")
-    # Remove the old database file (if it exists) to ensure a clean testing environment
+    print("Initialising SECURE database...")
     if os.path.exists(DATABASE):
          os.remove(DATABASE) 
 
-    # Establish connection to the new database file
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
-    # 1. Create the 'users' table
-    # Stores the email and password hash. 
-    # VULNERABILITY NOTE: In this initial version, passwords will be stored in plain text.
+    # Create the 'users' table - SECURED SCHEMA
+    # Added fields for handling brute-force protection and secure password resets
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL, 
         role TEXT DEFAULT 'USER',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        locked BOOLEAN DEFAULT 0
+        failed_attempts INTEGER DEFAULT 0,
+        locked_until TIMESTAMP,
+        reset_token TEXT,
+        reset_token_expiry TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     ''')
-    print("Created table: users")
+    print("Created table: users (Secured schema)")
 
-    # 2. Create the 'tickets' table
-    # Establishes a one-to-many relationship with the 'users' table using the 'owner_id' foreign key.
-    # Essential for demonstrating IDOR or unauthorized access later if access controls are missing.
+    # Create the 'tickets' table
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS tickets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,8 +45,7 @@ def init_db():
     ''')
     print("Created table: tickets")
 
-    # 3. Create the 'audit_logs' table
-    # Tracks sensitive actions such as logins and ticket creation.
+    # Create the 'audit_logs' table
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS audit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,11 +60,14 @@ def init_db():
     ''')
     print("Created table: audit_logs")
 
-    # Insert a default admin user to demonstrate login functionality and user enumeration vulnerabilities
+    # Insert default admin account with a properly salted and hashed password using bcrypt
+    salt = bcrypt.gensalt()
+    safe_hash = bcrypt.hashpw(b"admin123", salt).decode('utf-8')
+    
     cursor.execute('''
     INSERT INTO users (email, password_hash, role) 
-    VALUES ('admin@authx.local', 'admin123', 'ADMIN')
-    ''')
+    VALUES (?, ?, ?)
+    ''', ('admin@authx.local', safe_hash, 'ADMIN'))
     
     conn.commit()
     conn.close()

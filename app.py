@@ -2,10 +2,18 @@ from flask import Flask, render_template, request, redirect, url_for, session
 import sqlite3
 import base64
 import os
+import re
+import bcrypt
+from datetime import datetime, timedelta
+
+import secrets
 
 app = Flask(__name__)
-# VULNERABILITY: Static and weak secret key makes session cookies predictable/forgeable
-app.secret_key = 'super_secret_key_123'
+# FIX 4.5: Secret generation per runtime & strict cookie configuration
+app.secret_key = secrets.token_hex(32)
+app.config['SESSION_COOKIE_SECURE'] = True
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 DATABASE = 'database.db'
 
@@ -38,25 +46,30 @@ def register():
         email = request.form.get('email')
         password = request.form.get('password')
 
-        # VULNERABILITY: No password policy whatsoever
-        # A single character password like "a" points directly to the Brute Force / Weak Policy issue.
+        # FIX 4.1: Enforcing strict password complexity policies (Length + Letters + Numbers)
         if not email or not password:
-            error = "Email and password are required."
+            error = "Email si parola sunt necesare."
+        elif len(password) < 8:
+            error = "Parola trebuie sa aiba minim 8 caractere."
+        elif not re.search(r"[a-zA-Z]", password) or not re.search(r"\d", password):
+            error = "Parola trebuie sa contina cel putin o litera si o cifra."
         else:
             conn = get_db()
             cursor = conn.cursor()
             
-            # Simple check if exists
             cursor.execute("SELECT id FROM users WHERE email = ?", (email,))
             if cursor.fetchone():
                 error = "Acest utilizator exista deja."
             else:
-                # VULNERABILITY: Password stored in plaintext (No hashing used)
-                cursor.execute("INSERT INTO users (email, password_hash) VALUES (?, ?)", (email, password))
+                # FIX 4.2: Secure storage with bcrypt (Salt automatically generated and appended to hash)
+                salt = bcrypt.gensalt()
+                hashed_password = bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+                
+                cursor.execute("INSERT INTO users (email, password_hash) VALUES (?, ?)", (email, hashed_password))
                 conn.commit()
                 
                 user_id = cursor.lastrowid
-                log_audit(user_id, 'REGISTER', 'auth', str(user_id), request.remote_addr)
+                log_audit(user_id, 'REGISTER_SECURE', 'auth', str(user_id), request.remote_addr)
                 conn.close()
                 return redirect(url_for('login'))
             conn.close()
@@ -69,28 +82,56 @@ def login():
     if request.method == 'POST':
         email = request.form.get('email')
         password = request.form.get('password')
-
-        # VULNERABILITY: Lack of rate limiting allows infinite brute force attempts
         
         conn = get_db()
         cursor = conn.cursor()
         
-        cursor.execute("SELECT id, password_hash FROM users WHERE email = ?", (email,))
+        cursor.execute("SELECT id, password_hash, failed_attempts, locked_until FROM users WHERE email = ?", (email,))
         user = cursor.fetchone()
 
-        # VULNERABILITY: User Enumeration based on distinct error messages
+        # FIX 4.4: Generic error message to prevent User Enumeration
+        generic_error = "Datele de autentificare sunt incorecte."
+
         if not user:
-            error = "Adresa de email nu a fost gasita in sistem."
-        elif user['password_hash'] != password: # VULNERABILITY: Plain text matching
-            error = "Parola introdusa este incorecta."
+            error = generic_error
         else:
-            # Login successful
-            session['user_id'] = user['id']
-            session['email'] = email
-            log_audit(user['id'], 'LOGIN', 'auth', str(user['id']), request.remote_addr)
-            conn.close()
-            return redirect(url_for('dashboard'))
+            current_attempts = user['failed_attempts']
             
+            # FIX 4.3: Prevent Brute Force by checking account lock status
+            if user['locked_until']:
+                lock_time = datetime.strptime(user['locked_until'], '%Y-%m-%d %H:%M:%S.%f')
+                if datetime.now() < lock_time:
+                    error = "Cont blocat temporar din cauza incercarilor multiple. Reveniti mai tarziu."
+                    conn.close()
+                    return render_template('login.html', error=error)
+                else:
+                    cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = ?", (email,))
+                    conn.commit()
+                    current_attempts = 0
+            
+            # Secure password check using bcrypt
+            if not bcrypt.checkpw(password.encode('utf-8'), user['password_hash'].encode('utf-8')):
+                error = generic_error
+                
+                # FIX 4.3: Increment failed attempts and lock out if threshold reached
+                new_attempts = current_attempts + 1
+                if new_attempts >= 3:
+                    lock_until_stamp = datetime.now() + timedelta(minutes=5)
+                    cursor.execute("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE email = ?", (new_attempts, lock_until_stamp, email))
+                else:
+                    cursor.execute("UPDATE users SET failed_attempts = ? WHERE email = ?", (new_attempts, email))
+                conn.commit()
+            else:
+                # Login successful, reset security counters
+                cursor.execute("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = ?", (email,))
+                conn.commit()
+                
+                session['user_id'] = user['id']
+                session['email'] = email
+                log_audit(user['id'], 'LOGIN_SECURE', 'auth', str(user['id']), request.remote_addr)
+                conn.close()
+                return redirect(url_for('dashboard'))
+
         conn.close()
 
     return render_template('login.html', error=error)
@@ -149,15 +190,20 @@ def forgot_password():
         cursor = conn.cursor()
         cursor.execute("SELECT id FROM users WHERE email = ?", (email,))
         user = cursor.fetchone()
-        conn.close()
 
         if user:
-            # VULNERABILITY: Predictable reset token (Base64 of email address) generated without expiration
-            token_string = f"reset_{email}"
-            token = base64.b64encode(token_string.encode()).decode()
-            msg = f"Link-ul a fost generat vizibil pentru testare:"
+            # FIX 4.6: Cryptographically Secure token with secrets module + Database Expiry limits
+            token = secrets.token_urlsafe(32)
+            expiry = datetime.now() + timedelta(minutes=15)
+            
+            cursor.execute("UPDATE users SET reset_token = ?, reset_token_expiry = ? WHERE email = ?", (token, expiry, email))
+            conn.commit()
+            
+            msg = f"Link sigur de reset expira in 15 minute (vezi mai jos pentru simulare):"
         else:
-            error = "Utilizatorul nu exista."
+            msg = "Daca adresa este inregistrata, veti primi un email cu pasii de resetare (Simulat aici pt testare)."
+            
+        conn.close()
 
     return render_template('forgot.html', error=error, msg=msg, token=token)
 
@@ -169,26 +215,44 @@ def reset_password():
         return redirect(url_for('forgot_password'))
         
     error = None
+    conn = get_db()
+    cursor = conn.cursor()
     
-    try:
-        # VULNERABILITY: Decrypting the easily guessable token
-        decoded = base64.b64decode(token).decode()
-        email = decoded.split('_')[1]
-    except:
-        return "Token invalid", 400
+    # FIX 4.6: Database verification + Expiry Time Validation
+    cursor.execute("SELECT email, reset_token_expiry FROM users WHERE reset_token = ?", (token,))
+    user = cursor.fetchone()
+    
+    if not user:
+        conn.close()
+        return "Token invalid sau neidentificat", 400
+        
+    expiry_time = datetime.strptime(user['reset_token_expiry'], '%Y-%m-%d %H:%M:%S.%f')
+    if datetime.now() > expiry_time:
+        conn.close()
+        return "Token expirat", 400
+        
+    email = user['email']
 
     if request.method == 'POST':
         new_password = request.form.get('password')
-        conn = get_db()
-        cursor = conn.cursor()
         
-        # Updating the password plainly
-        cursor.execute("UPDATE users SET password_hash = ? WHERE email = ?", (new_password, email))
+        # Enforcing password complexity on reset as well
+        if len(new_password) < 8 or not re.search(r"[a-zA-Z]", new_password) or not re.search(r"\d", new_password):
+            error = "Parola trebuie sa aiba minim 8 caractere, din care o litera si o cifra."
+            conn.close()
+            return render_template('reset.html', token=token, email=email, error=error)
+            
+        salt = bcrypt.gensalt()
+        hashed_password = bcrypt.hashpw(new_password.encode('utf-8'), salt).decode('utf-8')
+        
+        # FIX 4.6: Clearing the token immediately after use prevents Replay attacks
+        cursor.execute("UPDATE users SET password_hash = ?, reset_token = NULL, reset_token_expiry = NULL WHERE email = ?", (hashed_password, email))
         conn.commit()
         conn.close()
         
         return redirect(url_for('login'))
 
+    conn.close()
     return render_template('reset.html', token=token, email=email, error=error)
 
 if __name__ == '__main__':
